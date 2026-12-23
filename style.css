@@ -1,0 +1,122 @@
+/* YouTube's colours, copied: it no longer exposes them as stable CSS variables. */
+#phrase-loop {
+  --text: #0f0f0f;
+  --muted: #606060;
+  --surface: rgba(0, 0, 0, 0.05);
+  --page: #fff;
+  margin: 12px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: 400 14px/20px Roboto, Arial, sans-serif;
+}
+html[dark] #phrase-loop {
+  --text: #f1f1f1;
+  --muted: #aaa;
+  --surface: rgba(255, 255, 255, 0.1);
+  --page: #0f0f0f;
+}
+#phrase-loop [hidden], #phrase-loop[hidden], #phrase-loop-caption[hidden] { display: none; }
+
+/* Where you are in the sentence: the only cue while its text is hidden. */
+#phrase-loop .pl-track { height: 4px; margin-bottom: 16px; border-radius: 2px; background: var(--surface); overflow: hidden; }
+#phrase-loop .pl-progress { height: 100%; background: var(--text); transform: scaleX(0); transform-origin: left; }
+
+#phrase-loop .pl-main,
+#phrase-loop .pl-details,
+#phrase-loop .pl-footer,
+#phrase-loop .pl-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; }
+#phrase-loop .pl-main { gap: 8px; }
+#phrase-loop .pl-gap { width: 16px; }
+#phrase-loop .pl-details { gap: 8px 24px; margin-top: 12px; }
+#phrase-loop .pl-footer { gap: 8px 24px; margin-top: 12px; }
+#phrase-loop .pl-status { gap: 12px; color: var(--muted); font-size: 12px; line-height: 18px; }
+#phrase-loop :not([hidden]) + .pl-status { margin-top: 8px; }
+
+#phrase-loop button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--surface);
+  color: inherit;
+  font: 500 14px/20px Roboto, Arial, sans-serif;
+  cursor: pointer;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+#phrase-loop button:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+#phrase-loop button:active { background: color-mix(in srgb, var(--text) 24%, transparent); }
+#phrase-loop button[aria-pressed='true'] { background: var(--text); color: var(--page); }
+#phrase-loop button[aria-pressed='true']:hover { background: color-mix(in srgb, var(--text) 85%, var(--page)); }
+#phrase-loop :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#phrase-loop svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+#phrase-loop kbd { min-width: 18px; border-radius: 4px; background: color-mix(in srgb, currentColor 14%, transparent); font: 500 12px/18px Roboto, Arial, sans-serif; text-align: center; }
+
+#phrase-loop .pl-position { color: var(--muted); font-variant-numeric: tabular-nums; }
+#phrase-loop .pl-trim { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+#phrase-loop .pl-trim button { justify-content: center; width: 32px; height: 32px; margin-left: 4px; padding: 0; color: var(--text); }
+#phrase-loop .pl-trim button + button { margin-left: 0; }
+
+#phrase-loop label { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+#phrase-loop input { width: 16px; height: 16px; margin: 0; accent-color: var(--text); cursor: pointer; }
+#phrase-loop [aria-expanded] svg { transition: transform 150ms ease-out; }
+#phrase-loop [aria-expanded='true'] svg { transform: rotate(180deg); }
+
+#phrase-loop .pl-list { position: relative; max-height: 320px; margin-top: 12px; overflow-y: auto; scrollbar-width: thin; }
+#phrase-loop .pl-list button { display: flex; align-items: baseline; gap: 16px; width: 100%; height: auto; padding: 8px 12px; border-radius: 8px; background: none; font-weight: 400; text-align: left; }
+#phrase-loop .pl-list button:hover { background: var(--surface); }
+#phrase-loop .pl-list button:focus-visible { outline-offset: -2px; }
+#phrase-loop .pl-list [aria-current] { background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 500; }
+#phrase-loop .pl-time { flex: none; width: 64px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+/* Hidden text keeps its length, so the list still shows which sentences are long. */
+#phrase-loop .pl-masked button:not(.pl-open) .pl-words {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: transparent;
+  user-select: none;
+}
+
+/* The caption, over the video. Sized from the player, so it grows in fullscreen. */
+#phrase-loop-caption {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 8% 32px;
+  container-type: size;
+  pointer-events: none;
+}
+#phrase-loop-caption p {
+  max-width: 32em;
+  margin: 0;
+  color: #fff;
+  font: 500 clamp(18px, 4.6cqh, 44px) / 1.6 Roboto, Arial, sans-serif;
+  text-align: center;
+  text-wrap: balance;
+}
+/* Inline, so the background hugs each line. */
+#phrase-loop-caption span {
+  padding: 0.15em 0.5em;
+  border-radius: 0.25em;
+  background: rgba(0, 0, 0, 0.78);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: text;
+  pointer-events: auto;
+  user-select: text;
+}
+#phrase-loop-caption ::selection { background: #fff; color: #000; }
+/* Stay clear of the player's controls while they are visible. */
+#movie_player:not(.ytp-autohide) #phrase-loop-caption { padding-bottom: 84px; }
+#movie_player.ad-showing #phrase-loop-caption,
+.phrase-loop-hides-youtube #movie_player:not(.ad-showing) .ytp-caption-window-container { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #phrase-loop button, #phrase-loop svg { transition: none; }
+}

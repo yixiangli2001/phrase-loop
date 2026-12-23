@@ -115,8 +115,9 @@
         setStatus('Waiting for the ad to finish…'); // no caption requests during ads
       } else {
         setStatus('Loading captions…');
-        // Late, because this makes the captions flicker and is rarely needed.
-        if (++tries >= 12 && !asked && englishTracks(id)) {
+        // Not at once: it makes the captions flicker, and a direct request usually works
+        // within a try or two. When it doesn't, more waiting doesn't help.
+        if (++tries >= 4 && !asked && englishTracks(id)) {
           asked = true;
           turnOffAfter = !$player().isSubtitlesOn?.();
           requestCaptions(human ?? auto);

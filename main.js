@@ -124,8 +124,9 @@
       }
       await sleep(1000);
     }
-    // Leave captions as we found them.
-    if (turnOffAfter && !outdated()) $player().unloadModule('captions');
+    // Leave captions as we found them, even if the user has moved on. Unloading the captions
+    // module is not enough: YouTube remembers "on" and applies it to the next video.
+    if (turnOffAfter && $player()?.isSubtitlesOn?.()) $player().toggleSubtitles();
     return got;
   }
 

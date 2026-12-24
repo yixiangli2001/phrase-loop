@@ -1,11 +1,42 @@
-// Runs in YouTube's own page context because it needs the player's API.
+// Runs in the page's own context because it needs the YouTube player's API.
 (() => {
   const NUDGE_MS = 50;
-  const $player = () => document.getElementById('movie_player');
-  const $video = () => document.querySelector('#movie_player video');
-  const adShowing = () => !!$player()?.classList.contains('ad-showing');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const urlVideoId = () => (location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null);
+
+  // What differs between sites. captions() returns [human, auto] in YouTube's json3 shape,
+  // or nothing after setting a status. mount() puts the panel on the page.
+  const youtube = {
+    name: 'YouTube',
+    player: () => document.getElementById('movie_player'),
+    videoId: () => (location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null),
+    adShowing: () => !!$player()?.classList.contains('ad-showing'),
+    captions: youtubeCaptions,
+    mount(panel) {
+      const below = document.querySelector('ytd-watch-flexy #below');
+      if (below && panel.parentElement !== below) below.prepend(panel);
+    },
+  };
+  let iviewSeconds = Infinity; // length of the episode itself
+  const iview = {
+    name: 'iview',
+    player: () => document.querySelector('[data-component="MediaPlayerContainer"]'),
+    videoId: () => location.pathname.match(/^\/video\/([^/]+)/)?.[1] ?? null,
+    // Promos and the rating card play in the same <video>, and only their length gives them
+    // away. Also true (so nothing plays) while there is no video yet.
+    adShowing: () => !($video()?.duration > iviewSeconds * 0.9),
+    captions: iviewCaptions,
+    focus: () => document.querySelector('[data-component="PlayerOverlay"]')?.focus(), // its own shortcuts (K, F, arrows) only work in there
+    mount(panel) {
+      const page = $player()?.parentElement;
+      // Must stay last: iview adds a new player after it when the episode changes.
+      if (page && page.lastElementChild !== panel) page.append(panel);
+    },
+  };
+  const site = location.hostname === 'iview.abc.net.au' ? iview : youtube;
+  const $player = site.player;
+  const $video = () => $player()?.querySelector('video');
+  const adShowing = site.adShowing;
+  const urlVideoId = site.videoId;
 
   // Saved data can be damaged or storage full; neither may stop the extension.
   function read(key) {
@@ -131,6 +162,40 @@
     return got;
   }
 
+  async function youtubeCaptions(id, outdated) {
+    const response = await until(() => {
+      const r = $player()?.getPlayerResponse?.();
+      return r?.videoDetails?.videoId === id && r;
+    }, outdated, 30000);
+    if (outdated()) return;
+    if (!response) {
+      const reason = $player()?.getPlayerResponse?.()?.playabilityStatus?.reason;
+      return setStatus(reason ? `YouTube says: ${reason}` : 'The YouTube player did not load.', true);
+    }
+    // The caption list can arrive after the rest of the response.
+    const tracks = await until(() => englishTracks(id), outdated, 10000);
+    if (outdated()) return;
+    if (!tracks?.human && !tracks?.auto) return setStatus('No English captions on this video.', true);
+    return fetchCaptions(id, tracks, outdated);
+  }
+
+  async function iviewCaptions(id, outdated) {
+    iviewSeconds = Infinity;
+    const get = async (url) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${r.status} from ${url}`);
+      return r;
+    };
+    const video = await get(`https://api.iview.abc.net.au/v3/video/${id}`).then((r) => r.json());
+    if (outdated()) return;
+    const url = video._embedded?.playlist?.find((p) => p.captions?.['src-vtt'])?.captions['src-vtt'];
+    if (!url) return setStatus('No captions on this video.', true);
+    const vtt = await get(url).then((r) => r.text());
+    if (outdated()) return;
+    iviewSeconds = video.duration;
+    return [PhraseLoop.parseVtt(vtt), null];
+  }
+
   async function load() {
     const id = urlVideoId();
     if (id === videoId) return;
@@ -145,23 +210,10 @@
     if (!id) return render();
     setStatus('Loading captions…');
     try {
-      const response = await until(() => {
-        const r = $player()?.getPlayerResponse?.();
-        return r?.videoDetails?.videoId === id && r;
-      }, outdated, 30000);
-      if (outdated()) return;
-      if (!response) {
-        const reason = $player()?.getPlayerResponse?.()?.playabilityStatus?.reason;
-        return setStatus(reason ? `YouTube says: ${reason}` : 'The YouTube player did not load.', true);
-      }
-      // The caption list can arrive after the rest of the response.
-      const tracks = await until(() => englishTracks(id), outdated, 10000);
-      if (outdated()) return;
-      if (!tracks?.human && !tracks?.auto) return setStatus('No English captions on this video.', true);
-
-      const [humanJson, autoJson] = await fetchCaptions(id, tracks, outdated);
-      if (outdated()) return;
-      if (!humanJson && !autoJson) return setStatus('YouTube did not send captions.', true);
+      const tracks = await site.captions(id, outdated);
+      if (outdated() || !tracks) return;
+      const [humanJson, autoJson] = tracks;
+      if (!humanJson && !autoJson) return setStatus(`${site.name} did not send captions.`, true);
       const built = PhraseLoop.build(humanJson, autoJson);
       if (!built.sentences.length) return setStatus('The captions came back empty.', true);
       edits = read(`phrase-loop:${id}`) ?? {};
@@ -343,7 +395,7 @@
     const progress = Math.min(1, Math.max(0, (ms - start) / (sentenceEnd - start)));
     ui.progress.style.transform = `scaleX(${progress})`;
     if (v.paused || v.seeking) return;
-    // Stop short of the video's end, or YouTube autoplays the next one.
+    // Stop short of the video's end, or the site autoplays the next one.
     const videoEnd = v.duration * 1000;
     const latest = Math.max(videoEnd - 150, (start + videoEnd) / 2);
     if (looping) {
@@ -412,7 +464,10 @@
   }
   // After a mouse click, give focus back so Space and the shortcuts still reach the video.
   const releaseFocus = (e) => {
-    if (e.detail > 0) e.currentTarget.blur(); // braces matter: returning false cancels the click
+    if (e.detail > 0) {
+      e.currentTarget.blur(); // braces matter: returning false cancels the click
+      site.focus?.();
+    }
   };
   const button = (title, onclick, ...children) =>
     h(
@@ -520,7 +575,7 @@
         { className: 'pl-footer' },
         listToggle,
         checkbox('hideNext', 'Start each sentence hidden'),
-        checkbox('hideYouTube', 'Hide YouTube captions'),
+        checkbox('hideYouTube', `Hide ${site.name} captions`),
       ),
       list,
     );
@@ -556,8 +611,8 @@
     ui.ready.hidden = !ready;
     ui.info.textContent = saveFailed ? 'Browser storage is full. This change will be lost when you reload.' : status;
     ui.retryButton.hidden = !canRetry;
-    // Without our caption, leave YouTube's alone.
-    document.documentElement.classList.toggle('phrase-loop-hides-youtube', ready && settings.hideYouTube);
+    // Without our caption, leave the site's alone.
+    document.documentElement.classList.toggle('phrase-loop-hides-captions', ready && settings.hideYouTube);
     if (!ready) {
       ui.caption.hidden = true;
       return;
@@ -582,12 +637,11 @@
     scrollToCurrent();
   }
 
-  // YouTube builds the page late and may rebuild it, so keep the panel attached
+  // The site builds the page late and may rebuild it, so keep the panel attached
   // and notice video changes here too.
   setInterval(() => {
     if (urlVideoId() !== videoId) load();
-    const below = document.querySelector('ytd-watch-flexy #below');
-    if (ui && below && ui.root.parentElement !== below) below.prepend(ui.root);
+    if (ui) site.mount(ui.root);
     const player = $player(); // inside the player, so it also shows in fullscreen
     if (ui && player && ui.caption.parentElement !== player) player.append(ui.caption);
   }, 500);

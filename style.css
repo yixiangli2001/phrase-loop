@@ -11,7 +11,8 @@
   color: var(--text);
   font: 400 14px/20px Roboto, Arial, sans-serif;
 }
-html[dark] #phrase-loop {
+html[dark] #phrase-loop,
+[data-component='MediaPlayerContainer'] ~ #phrase-loop {
   --text: #f1f1f1;
   --muted: #aaa;
   --surface: rgba(255, 255, 255, 0.1);
@@ -114,8 +115,18 @@ html[dark] #phrase-loop {
 #phrase-loop-caption ::selection { background: #fff; color: #000; }
 /* Stay clear of the player's controls while they are visible. */
 #movie_player:not(.ytp-autohide) #phrase-loop-caption { padding-bottom: 84px; }
+[data-component='MediaPlayerContainer']:has([data-component='PlayerOverlay'][data-visible='true']) #phrase-loop-caption { padding-bottom: 112px; }
 #movie_player.ad-showing #phrase-loop-caption,
-.phrase-loop-hides-youtube #movie_player:not(.ad-showing) .ytp-caption-window-container { display: none; }
+.phrase-loop-hides-captions #movie_player:not(.ad-showing) .ytp-caption-window-container { display: none; }
+
+/* !important: iview's player sets display inline. */
+.phrase-loop-hides-captions .shaka-text-container { display: none !important; }
+
+/* iview's player is a fixed column that fills the window: the panel goes under the video,
+   which shrinks to make room. */
+[data-component='MediaPlayerContainer']:has(~ #phrase-loop:not([hidden])) { flex: 1; min-height: 0; }
+[data-component='MediaPlayerContainer'] ~ #phrase-loop { flex: none; margin: 0; border-radius: 0; }
+[data-component='MediaPlayerContainer'] ~ #phrase-loop .pl-list { max-height: 30vh; }
 
 @media (prefers-reduced-motion: reduce) {
   #phrase-loop button, #phrase-loop svg { transition: none; }

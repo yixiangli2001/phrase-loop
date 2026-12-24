@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Phrase Loop",
-  "description": "Loop YouTube videos one sentence at a time.",
-  "version": "0.3.6",
+  "description": "Loop YouTube and ABC iview videos one sentence at a time.",
+  "version": "0.4.0",
   "minimum_chrome_version": "111",
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*"],
+      "matches": ["https://www.youtube.com/*", "https://iview.abc.net.au/*"],
       "js": ["sentences.js", "main.js"],
       "css": ["style.css"],
       "run_at": "document_start",

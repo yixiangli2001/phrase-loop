@@ -1,6 +1,6 @@
 // Run: node test_sentences.js
 const assert = require('node:assert');
-const { build, toSentences, punctuate } = require('./sentences.js');
+const { build, parseVtt, toSentences, punctuate } = require('./sentences.js');
 
 // Each word is [text, startMs]; every word becomes one auto-caption segment.
 const auto = (words) => ({
@@ -29,6 +29,15 @@ assert.deepStrictEqual(texts(r), ['so this is one', 'and two']);
 // No auto captions: fall back to line times.
 r = build(human([[1000, 1000, 'One two.'], [5000, 1000, 'Three.']]), null);
 assert.deepStrictEqual(r.sentences.map((s) => s.start), [940, 4940]);
+
+// WebVTT: speaker labels, tags and empty cues are dropped. A reply too short to time by
+// guessing stays with its neighbour in the same cue, but not across cues.
+r = build(
+  parseVtt('WEBVTT\r\n\r\n00:00:00.000 --> 00:00:02.000\r\n\r\n\r\n01:00:02.000 --> 01:00:04.320\r\nMAN: The R&amp;B <i>fat</i>\r\nis bad.\r\n\r\n01:00:05.000 --> 01:00:07.000\r\nWow.\r\nNo, it is not wow at all.\r\n\r\n01:00:07.000 --> 01:00:07.500\r\nYes.\r\n'),
+  null,
+);
+assert.deepStrictEqual(texts(r), ['The R&B fat is bad.', 'Wow. No, it is not wow at all.', 'Yes.']);
+assert.strictEqual(r.sentences[0].start, 3602000 - 60);
 
 // Human captions that don't match the speech are ignored.
 r = build(human([[0, 1000, 'Totally different words here.']]), auto([['the', 0], [' real', 200], [' speech', 400]]));

@@ -1,4 +1,4 @@
-// Turns YouTube json3 captions into sentences: [{ start, end, rawEnd, text }], times in ms.
+// Turns captions (YouTube json3, or WebVTT) into sentences: [{ start, end, rawEnd, text }], times in ms.
 // Pure logic, no DOM. Tested by `node test_sentences.js`.
 const PhraseLoop = (() => {
   // Calibration knobs. YouTube only gives word *starts*, so word ends are estimated.
@@ -10,6 +10,7 @@ const PhraseLoop = (() => {
   const BEFORE_NEXT_MS = 150;
   const PAUSE_MS = 600; // silence that ends a sentence when there is no punctuation
   const MAX_WORDS = 25; // longer sentences are split at their best pause or comma
+  const MIN_GUESSED_MS = 1000; // shorter sentences need real word times, or they get clipped
   const MATCH_WINDOW_MS = 2500; // how far human captions may drift from the speech
 
   const ABBREV = /^(mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|[a-z]|([a-z]\.)+[a-z])\.$/i;
@@ -34,20 +35,38 @@ const PhraseLoop = (() => {
     return words.sort((a, b) => a.t - b.t);
   }
 
+  // WebVTT in the same shape as YouTube's json3.
+  function parseVtt(vtt) {
+    const ms = (time) => Math.round(time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0) * 1000);
+    const events = [];
+    for (const block of vtt.replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+      const m = block.match(/([\d:.]+) --> ([\d:.]+).*\n([^]*)/);
+      if (!m) continue;
+      const text = m[3]
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/^[A-Z][A-Z .'-]+: /gm, ''); // "WOMAN: " is not speech
+      const start = ms(m[1]);
+      if (text.trim()) events.push({ tStartMs: start, dDurationMs: ms(m[2]) - start, segs: [{ utf8: text }] });
+    }
+    return { events };
+  }
+
   // Human captions only have line times, so spread each line's words across it by length.
   function humanWords(json) {
     const lines = (json?.events ?? []).filter((e) => e.segs);
     // Clean the joined text: "(Laughter and\napplause)" can span lines.
-    const chars = lines.flatMap((e) => {
+    const chars = lines.flatMap((e, cue) => {
       const line = e.segs.map((s) => s.utf8 ?? '').join('').replace(/\s/g, ' ') + ' ';
-      return [...line].map((c, i) => ({ c, t: e.tStartMs + ((e.dDurationMs ?? 0) * i) / line.length }));
+      return [...line].map((c, i) => ({ c, t: e.tStartMs + ((e.dDurationMs ?? 0) * i) / line.length, cue }));
     });
     const text = chars
       .map((x) => x.c[0])
       .join('')
       .replace(/\[[^\]]{0,80}\]|\([^)]{0,80}\)|♪|>>/g, (m) => ' '.repeat(m.length));
     return [...text.matchAll(/\S+/g)]
-      .map((m) => ({ text: m[0], t: chars[m.index].t }))
+      .map((m) => ({ text: m[0], t: chars[m.index].t, cue: chars[m.index].cue }))
       .filter((w) => norm(w.text) || endsSentence(w.text));
   }
 
@@ -150,6 +169,20 @@ const PhraseLoop = (() => {
     return lastEnd < 0 ? out : out.slice(0, lastEnd + 1);
   }
 
+  // Inside one human caption the times are guesses, too rough to cut out "Wow." alone: keep
+  // it with its neighbour. Words timed by auto captions have no `cue`, so they are unaffected.
+  function joinShort(groups) {
+    const isShort = (g, next) => (next?.[0].t ?? Infinity) - g[0].t < MIN_GUESSED_MS;
+    const out = [];
+    groups.forEach((g, i) => {
+      const prev = out.at(-1);
+      const cue = prev?.at(-1).cue;
+      if (cue !== undefined && cue === g[0].cue && (isShort(prev, g) || isShort(g, groups[i + 1]))) prev.push(...g);
+      else out.push([...g]);
+    });
+    return out;
+  }
+
   // `ai` has punctuate() output per word, or null where the AI hasn't been yet.
   function group(words, ai) {
     const punctuated = isPunctuated(words);
@@ -171,7 +204,7 @@ const PhraseLoop = (() => {
       }
     });
     if (cur.length) groups.push(cur);
-    return groups.flatMap(splitLong);
+    return joinShort(groups).flatMap(splitLong);
   }
 
   function toSentences(words, ai) {
@@ -201,7 +234,7 @@ const PhraseLoop = (() => {
     return { words, source, sentences: toSentences(words), needsPunctuation: words.length > 0 && !isPunctuated(words) };
   }
 
-  return { build, toSentences, punctuate };
+  return { build, parseVtt, toSentences, punctuate };
 })();
 
 if (typeof module !== 'undefined') module.exports = PhraseLoop;
